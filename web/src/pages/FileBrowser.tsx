@@ -4,6 +4,7 @@ import { PhotoProvider } from 'react-photo-view'
 import { api, ApiError, type FileItem, joinPath } from '../lib/api'
 import { Folder, ArrowLeft, Grid3x3, List, Upload, FolderPlus, Lock, ListTodo, FolderInput, ArrowUpDown, CopyMinus } from 'lucide-react'
 import VideoPlayer from '../components/VideoPlayer'
+import PdfViewer from '../components/PdfViewer'
 import UploadDialog from '../components/UploadDialog'
 import CreateFolderDialog from '../components/CreateFolderDialog'
 import TaskPanel from '../components/TaskPanel'
@@ -31,6 +32,7 @@ export default function FileBrowser() {
   const [nextOffset, setNextOffset] = useState(0)
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
   const [activeVideo, setActiveVideo] = useState<{ url: string; title: string } | null>(null)
+  const [activePdf, setActivePdf] = useState<{ path: string; name: string } | null>(null)
   const [showUpload, setShowUpload] = useState(false)
   const [showMkdir, setShowMkdir] = useState(false)
   const [showTasks, setShowTasks] = useState(false)
@@ -190,10 +192,21 @@ export default function FileBrowser() {
     }
   }
 
+  function handleOpenPdf(file: FileItem) {
+    setActivePdf({ path: getFilePath(file.name), name: file.name })
+  }
+
+  const closePdf = useCallback(() => setActivePdf(null), [])
+
   function handleDownload(file: FileItem) {
     if (!vaultId) return
+    downloadPath(getFilePath(file.name))
+  }
+
+  function downloadPath(path: string) {
+    if (!vaultId) return
     const link = document.createElement('a')
-    link.href = api.getDownloadUrl(vaultId, getFilePath(file.name))
+    link.href = api.getDownloadUrl(vaultId, path)
     link.rel = 'noopener'
     document.body.appendChild(link)
     link.click()
@@ -326,6 +339,7 @@ export default function FileBrowser() {
                     currentPath={currentPath}
                     onOpenDir={openDir}
                     onPlayVideo={(url, title) => setActiveVideo({ url, title })}
+                    onOpenPdf={handleOpenPdf}
                     onDelete={handleDelete}
                     onDownload={handleDownload}
                   />
@@ -341,6 +355,7 @@ export default function FileBrowser() {
                     currentPath={currentPath}
                     onOpenDir={openDir}
                     onPlayVideo={(url, title) => setActiveVideo({ url, title })}
+                    onOpenPdf={handleOpenPdf}
                     onDelete={handleDelete}
                     onDownload={handleDownload}
                   />
@@ -359,6 +374,15 @@ export default function FileBrowser() {
       {/* Modals */}
       {activeVideo && (
         <VideoPlayer url={activeVideo.url} title={activeVideo.title} onClose={() => setActiveVideo(null)} />
+      )}
+      {activePdf && vaultId && (
+        <PdfViewer
+          key={activePdf.path}
+          url={api.getContentUrl(vaultId, activePdf.path)}
+          title={activePdf.name}
+          onClose={closePdf}
+          onDownload={() => downloadPath(activePdf.path)}
+        />
       )}
       {showUpload && vaultId && (
         <UploadDialog vaultId={vaultId} currentPath={currentPath} onClose={() => setShowUpload(false)} onUploaded={loadFiles} onTaskCreated={() => setShowTasks(true)} />

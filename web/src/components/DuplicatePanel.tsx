@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PhotoProvider, PhotoView } from 'react-photo-view'
-import { X, CopyMinus, Loader2, RefreshCw, Trash2, ScanSearch, Image as ImageIcon, Film, File as FileIcon, ShieldCheck, ChevronDown, ChevronRight } from 'lucide-react'
+import { X, CopyMinus, Loader2, RefreshCw, Trash2, ScanSearch, Image as ImageIcon, Film, File as FileIcon, FileText, ShieldCheck, ChevronDown, ChevronRight } from 'lucide-react'
 import VideoPlayer from './VideoPlayer'
+import PdfViewer from './PdfViewer'
 import ManagedImage from './ManagedImage'
-import { api, type DuplicateGroup, type DuplicateFileItem, type DuplicateStats, formatDate, formatSize, isImage, isVideo } from '../lib/api'
+import { api, type DuplicateGroup, type DuplicateFileItem, type DuplicateStats, formatDate, formatSize, isImage, isPdf, isVideo } from '../lib/api'
 import { useImagePreviewSrc, type ImagePreviewStatus } from '../lib/useImagePreviewSrc'
 
 interface DuplicatePanelProps {
@@ -61,6 +62,8 @@ export default function DuplicatePanel({ vaultId, open, onClose, onRefresh, onOp
   const [hasMore, setHasMore] = useState(false)
   const [nextOffset, setNextOffset] = useState(0)
   const [activeVideo, setActiveVideo] = useState<{ url: string; title: string } | null>(null)
+  const [activePdf, setActivePdf] = useState<DuplicateFileItem | null>(null)
+  const closePdf = useCallback(() => setActivePdf(null), [])
   const mountedRef = useRef(true)
   const listAbortRef = useRef<AbortController | null>(null)
   const listRequestIdRef = useRef(0)
@@ -391,6 +394,7 @@ export default function DuplicatePanel({ vaultId, open, onClose, onRefresh, onOp
                             isKeeper
                             selected={false}
                             onPreviewVideo={(url, title) => setActiveVideo({ url, title })}
+                            onPreviewPdf={setActivePdf}
                           />
                         </div>
 
@@ -406,6 +410,7 @@ export default function DuplicatePanel({ vaultId, open, onClose, onRefresh, onOp
                                 onSelectedChange={(checked) => setSelections((prev) => ({ ...prev, [file.path]: checked }))}
                                 onMakeKeeper={() => setKeeper(group, file.path)}
                                 onPreviewVideo={(url, title) => setActiveVideo({ url, title })}
+                                onPreviewPdf={setActivePdf}
                               />
                             ))}
                           </div>
@@ -435,6 +440,9 @@ export default function DuplicatePanel({ vaultId, open, onClose, onRefresh, onOp
       {activeVideo && (
         <VideoPlayer url={activeVideo.url} title={activeVideo.title} onClose={() => setActiveVideo(null)} />
       )}
+      {activePdf && (
+        <PdfViewer key={activePdf.path} url={api.getContentUrl(vaultId, activePdf.path)} title={activePdf.name} onClose={closePdf} />
+      )}
     </>
   )
 }
@@ -447,6 +455,7 @@ function DuplicateFileCard({
   onSelectedChange,
   onMakeKeeper,
   onPreviewVideo,
+  onPreviewPdf,
 }: {
   vaultId: string
   file: DuplicateFileItem
@@ -455,6 +464,7 @@ function DuplicateFileCard({
   onSelectedChange?: (checked: boolean) => void
   onMakeKeeper?: () => void
   onPreviewVideo: (url: string, title: string) => void
+  onPreviewPdf: (file: DuplicateFileItem) => void
 }) {
   const contentUrl = api.getContentUrl(vaultId, file.path)
   const videoUrl = api.getVideoUrl(vaultId, file.path)
@@ -523,6 +533,14 @@ function DuplicateFileCard({
                 预览视频
               </button>
             )}
+            {isPdf(file.name) && (
+              <button
+                onClick={() => onPreviewPdf(file)}
+                className="px-2.5 py-1.5 rounded-lg border border-gray-800 text-xs text-gray-200 hover:border-gray-700"
+              >
+                预览 PDF
+              </button>
+            )}
             {!isKeeper && (
               <button
                 onClick={onMakeKeeper}
@@ -573,6 +591,10 @@ function FilePreview({
       )
     }
     return <div className="w-full h-full flex items-center justify-center text-purple-400"><Film className="w-7 h-7" /></div>
+  }
+
+  if (isPdf(file.name)) {
+    return <div className="w-full h-full flex items-center justify-center text-red-400"><FileText className="w-7 h-7" /></div>
   }
 
   return <div className="w-full h-full flex items-center justify-center text-gray-500"><FileIcon className="w-7 h-7" /></div>

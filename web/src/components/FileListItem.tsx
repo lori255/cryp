@@ -1,14 +1,15 @@
 import { PhotoView } from 'react-photo-view'
-import { api, type FileItem, isImage, isVideo, formatSize, formatDate, joinPath } from '../lib/api'
+import { api, type FileItem, isAudio, isImage, isPdf, isVideo, formatSize, formatDate, joinPath } from '../lib/api'
 import { useImagePreviewSrc } from '../lib/useImagePreviewSrc'
-import { Folder, File, Film, Image, Trash2, Download } from 'lucide-react'
+import { Folder, File, FileText, Film, Image, Music, Trash2, Download } from 'lucide-react'
 
-export default function FileListItem({ file, vaultId, currentPath, onOpenDir, onPlayVideo, onDelete, onDownload }: {
+export default function FileListItem({ file, vaultId, currentPath, onOpenDir, onPlayVideo, onOpenPdf, onDelete, onDownload }: {
   file: FileItem
   vaultId: string
   currentPath: string
   onOpenDir: (name: string) => void
   onPlayVideo: (url: string, title: string) => void
+  onOpenPdf: (file: FileItem) => void
   onDelete: (file: FileItem) => void
   onDownload: (file: FileItem) => void
 }) {
@@ -29,12 +30,16 @@ export default function FileListItem({ file, vaultId, currentPath, onOpenDir, on
       onOpenDir(file.name)
     } else if (isVideo(file.name)) {
       onPlayVideo(api.getVideoUrl(vaultId, filePath), file.name)
+    } else if (isPdf(file.name)) {
+      onOpenPdf(file)
     }
   }
 
   const icon = file.isDir ? <Folder className="w-5 h-5 text-amber-500" /> :
-    isImage(file.name) ? <Image className="w-5 h-5 text-blue-500" /> :
+    imageFile ? <Image className="w-5 h-5 text-blue-500" /> :
     isVideo(file.name) ? <Film className="w-5 h-5 text-purple-500" /> :
+    isPdf(file.name) ? <FileText className="w-5 h-5 text-red-400" /> :
+    isAudio(file.name) ? <Music className="w-5 h-5 text-green-500" /> :
     <File className="w-5 h-5 text-gray-500" />
 
   const row = (

@@ -247,6 +247,13 @@ class ApiClient {
     return null;
   }
 
+  /** Headers for libraries that issue their own fetches (e.g. pdf.js). The
+   * HttpOnly cookie already authenticates same-origin requests; X-Session-ID
+   * covers clients that only hold the localStorage session. */
+  getAuthHeaders(): Record<string, string> {
+    return this.sessionId ? { 'X-Session-ID': this.sessionId } : {};
+  }
+
   getDownloadUrl(vaultId: string, path: string): string {
     return `${API_BASE}/vaults/${vaultId}/files/download?path=${encodeURIComponent(path)}`;
   }
@@ -422,6 +429,8 @@ export const isVideo = (name: string): boolean =>
 
 export const isAudio = (name: string): boolean =>
   /\.(mp3|wav|ogg|flac|aac|m4a|wma)$/i.test(name);
+
+export const isPdf = (name: string): boolean => /\.pdf$/i.test(name);
 
 export function joinPath(parent: string, name: string): string {
   if (parent === '/') return `/${name}`;
