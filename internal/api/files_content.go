@@ -67,11 +67,11 @@ func (s *Server) handleFileContent(c *gin.Context) {
 	plaintextSize := crypto.CipherSize2PlaintextSize(fileInfo.Size())
 
 	// Determine content type from decrypted filename
-	ext := strings.ToLower(filepath.Ext(path))
-	contentType := getContentType(ext)
+	contentType := getContentType(filepath.Ext(path))
 	if c.Query("probe") == "1" {
 		contentType = "application/octet-stream"
 	}
+	setInlineContentHeaders(c, downloadBaseName(path), contentType)
 
 	if plaintextSize == 0 {
 		c.Header("Content-Type", contentType)
@@ -90,18 +90,20 @@ func (s *Server) handleFileContent(c *gin.Context) {
 	// Advise kernel for sequential read, don't keep in cache
 	unix.Fadvise(int(file.Fd()), 0, 0, unix.FADV_SEQUENTIAL|unix.FADV_NOREUSE)
 
-	// Full file response
-	c.Header("Content-Type", contentType)
-	c.Header("Content-Length", strconv.FormatInt(plaintextSize, 10))
-	c.Header("Accept-Ranges", "bytes")
-	c.Status(http.StatusOK)
-
+	// Create the reader before committing a 200 so a failure can still be
+	// reported with a proper error status.
 	reader, err := crypto.NewDecryptingReader(file, header.ContentKey, header.Nonce)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create decrypting reader"})
 		return
 	}
 	defer reader.Release()
+
+	// Full file response
+	c.Header("Content-Type", contentType)
+	c.Header("Content-Length", strconv.FormatInt(plaintextSize, 10))
+	c.Header("Accept-Ranges", "bytes")
+	c.Status(http.StatusOK)
 
 	bufp := crypto.CopyBufPool.Get().(*[]byte)
 	defer crypto.CopyBufPool.Put(bufp)
@@ -131,6 +133,22 @@ func (s *Server) handleFileContent(c *gin.Context) {
 
 	// Drop page cache after serving
 	crypto.DropFileCache(file)
+}
+
+// setInlineContentHeaders hardens plaintext responses that the browser may
+// render in place. The content endpoint is same-origin with the app, so an
+// uploaded SVG/HTML/XML opened directly must not be able to run script with
+// the user's session. PDFs are exempt from the sandbox because Chromium's
+// built-in viewer refuses to load inside a sandboxed document; pdf.js and
+// the native viewers do not execute PDF JavaScript in this origin.
+func setInlineContentHeaders(c *gin.Context, filename, contentType string) {
+	c.Header("X-Content-Type-Options", "nosniff")
+	if contentType != "application/pdf" {
+		c.Header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
+	}
+	if filename != "" {
+		c.Header("Content-Disposition", inlineContentDisposition(filename))
+	}
 }
 
 func (s *Server) handleDownloadFile(c *gin.Context) {
@@ -194,7 +212,8 @@ func (s *Server) downloadSingleFile(c *gin.Context, vault *crypto.Vault, virtual
 	defer crypto.DropFileCache(file)
 
 	name := downloadBaseName(virtualPath)
-	c.Header("Content-Type", getContentType(strings.ToLower(filepath.Ext(name))))
+	c.Header("Content-Type", getContentType(filepath.Ext(name)))
+	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Content-Length", strconv.FormatInt(plaintextSize, 10))
 	c.Header("Content-Disposition", contentDisposition(name))
 	c.Header("Accept-Ranges", "none")

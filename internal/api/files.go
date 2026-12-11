@@ -686,12 +686,30 @@ func downloadBaseName(virtualPath string) string {
 	return crypto.BaseVirtualName(normalized)
 }
 
+// contentDisposition builds an attachment header (forces a download).
 func contentDisposition(filename string) string {
-	fallback := strings.NewReplacer("\\", "_", "\"", "_", "\r", "_", "\n", "_").Replace(filename)
+	return buildContentDisposition("attachment", filename)
+}
+
+// inlineContentDisposition lets the browser render the response in place while
+// still suggesting the decrypted filename for "Save as" (e.g. PDF viewers).
+func inlineContentDisposition(filename string) string {
+	return buildContentDisposition("inline", filename)
+}
+
+func buildContentDisposition(dispositionType, filename string) string {
+	// The quoted filename is the legacy fallback and must stay printable
+	// ASCII; clients that understand filename* get the exact UTF-8 name.
+	fallback := strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e || r == '\\' || r == '"' {
+			return '_'
+		}
+		return r
+	}, filename)
 	if fallback == "" {
 		fallback = "download"
 	}
-	return fmt.Sprintf("attachment; filename=\"%s\"; filename*=UTF-8''%s", fallback, url.PathEscape(filename))
+	return fmt.Sprintf("%s; filename=\"%s\"; filename*=UTF-8''%s", dispositionType, fallback, url.PathEscape(filename))
 }
 
 func pathJoinZip(parent, name string) string {
@@ -776,56 +794,63 @@ func (s *Server) handleThumbnail(c *gin.Context) {
 	}
 }
 
+// contentTypes maps lower-case extensions to the MIME type served for
+// plaintext content. It is built once instead of on every request.
+var contentTypes = map[string]string{
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".png":  "image/png",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".avif": "image/avif",
+	".heic": "image/heic",
+	".heif": "image/heic",
+	".svg":  "image/svg+xml",
+	".bmp":  "image/bmp",
+	".ico":  "image/x-icon",
+	".mp4":  "video/mp4",
+	".webm": "video/webm",
+	".mkv":  "video/x-matroska",
+	".avi":  "video/x-msvideo",
+	".mov":  "video/quicktime",
+	".m4v":  "video/x-m4v",
+	".flv":  "video/x-flv",
+	".wmv":  "video/x-ms-wmv",
+	".mpg":  "video/mpeg",
+	".mpeg": "video/mpeg",
+	".3gp":  "video/3gpp",
+	".3g2":  "video/3gpp2",
+	".ts":   "video/mp2t",
+	".mts":  "video/mp2t",
+	".m2ts": "video/mp2t",
+	".vob":  "video/dvd",
+	".ogv":  "video/ogg",
+	".asf":  "video/x-ms-asf",
+	".rm":   "application/vnd.rn-realmedia",
+	".rmvb": "application/vnd.rn-realmedia-vbr",
+	".divx": "video/divx",
+	".f4v":  "video/x-f4v",
+	".mxf":  "application/mxf",
+	".h264": "video/h264",
+	".h265": "video/h265",
+	".hevc": "video/h265",
+	".mp3":  "audio/mpeg",
+	".wav":  "audio/wav",
+	".ogg":  "audio/ogg",
+	".flac": "audio/flac",
+	".aac":  "audio/aac",
+	".m4a":  "audio/mp4",
+	".wma":  "audio/x-ms-wma",
+	".pdf":  "application/pdf",
+	".txt":  "text/plain",
+	".json": "application/json",
+	".xml":  "application/xml",
+	".zip":  "application/zip",
+	".gz":   "application/gzip",
+}
+
 func getContentType(ext string) string {
-	types := map[string]string{
-		".jpg":  "image/jpeg",
-		".jpeg": "image/jpeg",
-		".png":  "image/png",
-		".gif":  "image/gif",
-		".webp": "image/webp",
-		".heic": "image/heic",
-		".heif": "image/heic",
-		".svg":  "image/svg+xml",
-		".bmp":  "image/bmp",
-		".ico":  "image/x-icon",
-		".mp4":  "video/mp4",
-		".webm": "video/webm",
-		".mkv":  "video/x-matroska",
-		".avi":  "video/x-msvideo",
-		".mov":  "video/quicktime",
-		".m4v":  "video/x-m4v",
-		".flv":  "video/x-flv",
-		".wmv":  "video/x-ms-wmv",
-		".mpg":  "video/mpeg",
-		".mpeg": "video/mpeg",
-		".3gp":  "video/3gpp",
-		".3g2":  "video/3gpp2",
-		".ts":   "video/mp2t",
-		".mts":  "video/mp2t",
-		".m2ts": "video/mp2t",
-		".vob":  "video/dvd",
-		".ogv":  "video/ogg",
-		".asf":  "video/x-ms-asf",
-		".rm":   "application/vnd.rn-realmedia",
-		".rmvb": "application/vnd.rn-realmedia-vbr",
-		".divx": "video/divx",
-		".f4v":  "video/x-f4v",
-		".mxf":  "application/mxf",
-		".h264": "video/h264",
-		".h265": "video/h265",
-		".hevc": "video/h265",
-		".mp3":  "audio/mpeg",
-		".wav":  "audio/wav",
-		".ogg":  "audio/ogg",
-		".flac": "audio/flac",
-		".pdf":  "application/pdf",
-		".txt":  "text/plain",
-		".json": "application/json",
-		".xml":  "application/xml",
-		".zip":  "application/zip",
-		".gz":   "application/gzip",
-	}
-	if t, ok := types[ext]; ok {
+	if t, ok := contentTypes[strings.ToLower(ext)]; ok {
 		return t
 	}
 	return "application/octet-stream"

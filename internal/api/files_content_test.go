@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"cryp/internal/crypto"
@@ -140,5 +141,53 @@ func TestHandleRangeRequestRejectsUnsatisfiableRanges(t *testing.T) {
 	response := runRangeRequest(zero, "bytes=0-0")
 	if response.Code != http.StatusRequestedRangeNotSatisfiable {
 		t.Fatalf("empty-file status = %d, want 416", response.Code)
+	}
+}
+
+func TestSetInlineContentHeaders(t *testing.T) {
+	tests := []struct {
+		name        string
+		filename    string
+		contentType string
+		wantCSP     bool
+	}{
+		{name: "pdf renders in built-in viewers", filename: "报告 2026.pdf", contentType: "application/pdf", wantCSP: false},
+		{name: "svg is sandboxed", filename: "logo.svg", contentType: "image/svg+xml", wantCSP: true},
+		{name: "unknown type is sandboxed", filename: "page.html", contentType: "application/octet-stream", wantCSP: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			setInlineContentHeaders(c, tt.filename, tt.contentType)
+			headers := recorder.Header()
+			if got := headers.Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+			}
+			csp := headers.Get("Content-Security-Policy")
+			if tt.wantCSP != (csp != "") {
+				t.Fatalf("Content-Security-Policy = %q, wantCSP=%v", csp, tt.wantCSP)
+			}
+			if tt.wantCSP && !strings.HasPrefix(csp, "sandbox") {
+				t.Fatalf("Content-Security-Policy = %q, want sandbox directive", csp)
+			}
+			disposition := headers.Get("Content-Disposition")
+			if !strings.HasPrefix(disposition, "inline; ") || !strings.Contains(disposition, "filename*=UTF-8''") {
+				t.Fatalf("Content-Disposition = %q, want inline with UTF-8 filename", disposition)
+			}
+			for _, r := range disposition {
+				if r > 0x7e {
+					t.Fatalf("Content-Disposition = %q contains non-ASCII bytes", disposition)
+				}
+			}
+		})
+	}
+}
+
+func TestGetContentTypeIsCaseInsensitive(t *testing.T) {
+	for ext, want := range map[string]string{".pdf": "application/pdf", ".PDF": "application/pdf", ".avif": "image/avif", ".unknown": "application/octet-stream"} {
+		if got := getContentType(ext); got != want {
+			t.Errorf("getContentType(%q) = %q, want %q", ext, got, want)
+		}
 	}
 }
