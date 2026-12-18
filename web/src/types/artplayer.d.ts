@@ -9,6 +9,8 @@ declare module 'artplayer' {
     constructor(options: ArtplayerOptions);
     destroy(removeHtml?: boolean): void;
     video: HTMLVideoElement;
+    fullscreenWeb: boolean;
+    readonly template: { readonly $player: HTMLDivElement };
     notice: { show: string };
     on(event: string, callback: (...args: unknown[]) => void): void;
     pause(): void;

@@ -34,7 +34,6 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
   const unlockOrientationRef = useRef<(() => void) | null>(null)
   const stopHlsRef = useRef<() => void>(() => {})
   const modalRef = useRef<HTMLDivElement>(null)
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
   const hiddenAtRef = useRef<number | null>(null)
   const wasPlayingBeforeHideRef = useRef(false)
   const resumePositionRef = useRef<number | null>(null)
@@ -47,6 +46,21 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
   }, [url])
 
   const requestNativeFullscreen = useCallback((video: HTMLVideoElement | null) => {
+    const art = artRef.current
+    if (art?.fullscreenWeb) {
+      art.fullscreenWeb = false
+      return
+    }
+    if (art && !isIOS) {
+      if (document.fullscreenEnabled && art.template.$player.requestFullscreen) {
+        void art.template.$player.requestFullscreen().catch(() => {
+          if (artRef.current === art && !art.fullscreenWeb) art.fullscreenWeb = true
+        })
+      } else {
+        art.fullscreenWeb = true
+      }
+      return
+    }
     if (!video) {
       showPlayerError('视频尚未准备好，暂时无法进入全屏')
       return
@@ -61,7 +75,7 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
     const request = requestVideoFullscreen(video)
     if (!request.method) {
       fullscreenVideoRef.current = null
-      showPlayerError('当前浏览器不支持视频全屏，请使用 Safari 或更新系统')
+      if (art) art.fullscreenWeb = true
       return
     }
 
@@ -71,10 +85,10 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
         fullscreenVideoRef.current = null
         unlockOrientationRef.current?.()
         unlockOrientationRef.current = null
-        showPlayerError('浏览器拒绝了全屏请求，请再次点击全屏按钮')
+        if (art) art.fullscreenWeb = true
       })
     }
-  }, [showPlayerError])
+  }, [isIOS, showPlayerError])
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -120,7 +134,7 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
       muted: false,
       autoplay: false,
       pip: !isIOS,
-      autoSize: true,
+      autoSize: false,
       autoMini: false,
       screenshot: !isIOS,
       setting: true,
@@ -257,6 +271,9 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
     // Set playsinline on the video element for iOS
     const videoEl = art.video
     videoRef.current = videoEl
+    art.on('fullscreenError', () => {
+      if (!disposed && !art.fullscreenWeb) art.fullscreenWeb = true
+    })
     if (videoEl) {
       videoEl.setAttribute('playsinline', '')
       videoEl.setAttribute('webkit-playsinline', '')
@@ -553,11 +570,16 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
   useEffect(() => {
     const modal = modalRef.current
     const previousActiveElement = document.activeElement as HTMLElement | null
-    closeButtonRef.current?.focus()
+    modal?.focus({ preventScroll: true })
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (document.fullscreenElement) return
         event.preventDefault()
+        if (artRef.current?.fullscreenWeb) {
+          artRef.current.fullscreenWeb = false
+          return
+        }
         onClose()
         return
       }
@@ -598,26 +620,23 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
       aria-labelledby={titleId}
       aria-describedby={error ? errorId : undefined}
       tabIndex={-1}
-      className="player-modal fixed inset-0 z-50 flex flex-col bg-black/90 outline-none"
+      className="player-modal video-modal fixed inset-0 z-50 bg-black outline-none"
       onClick={onClose}
     >
       {/* Title bar */}
-      <div className="player-modal__header flex items-center justify-between flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+      <div className="player-modal__header absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/75 to-transparent transition-opacity" onClick={(e) => e.stopPropagation()}>
         <h3 id={titleId} className="text-white font-medium truncate">{title}</h3>
-        <div className="flex items-center gap-1">
-          {isIOS && (
-            <button
-              type="button"
-              onClick={() => requestNativeFullscreen(videoRef.current)}
-              className="player-icon-button p-2 text-gray-400 transition-colors"
-              title="原生全屏"
-              aria-label="进入原生全屏"
-            >
-              <Maximize className="w-5 h-5" />
-            </button>
-          )}
+        <div className="flex shrink-0 items-center gap-1">
           <button
-            ref={closeButtonRef}
+            type="button"
+            onClick={() => requestNativeFullscreen(videoRef.current)}
+            className="player-icon-button p-2 text-gray-400 transition-colors"
+            title="全屏"
+            aria-label="进入全屏"
+          >
+            <Maximize className="w-5 h-5" />
+          </button>
+          <button
             type="button"
             onClick={onClose}
             className="player-icon-button p-2 text-gray-400 transition-colors"
@@ -630,30 +649,28 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
       </div>
 
       {/* Player */}
-      <div className="player-modal__content flex-1 flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
-        <div className="player-stage w-full max-w-6xl touch-manipulation">
-          <div ref={containerRef} className="w-full h-full" />
-          {error && (
-            <div id={errorId} role="alert" aria-live="assertive" className="player-error mt-3 flex items-center justify-center gap-3 text-sm text-red-300">
-              <AlertCircle className="w-4 h-4" />
-              <span>{error}</span>
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  setErrorState(null)
-                  setSourceState({ baseUrl: url, url })
-                  setRetryNonce((value) => value + 1)
-                }}
-                className="inline-flex items-center gap-1 rounded border border-red-400/40 px-2 py-1 text-red-200 hover:bg-red-400/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400"
-                aria-label="重试播放"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                重试
-              </button>
-            </div>
-          )}
-        </div>
+      <div className="h-full w-full touch-manipulation" onClick={(e) => e.stopPropagation()}>
+        <div ref={containerRef} className="w-full h-full" />
+        {error && (
+          <div id={errorId} role="alert" aria-live="assertive" className="player-error absolute inset-x-0 top-1/2 z-10 flex items-center justify-center gap-3 bg-black/80 p-3 text-sm text-red-300">
+            <AlertCircle className="w-4 h-4" />
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation()
+                setErrorState(null)
+                setSourceState({ baseUrl: url, url })
+                setRetryNonce((value) => value + 1)
+              }}
+              className="inline-flex items-center gap-1 rounded border border-red-400/40 px-2 py-1 text-red-200 hover:bg-red-400/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400"
+              aria-label="重试播放"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              重试
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

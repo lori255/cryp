@@ -15,8 +15,27 @@ body,
 }
 
 .art-video-player {
+  container-type: inline-size;
   width: 100% !important;
   height: 100% !important;
+}
+
+/* Reserve space for both fullscreen controls on narrow players. */
+@container (max-width: 500px) {
+  .art-video-player .art-controls-right .art-control-screenshot,
+  .art-video-player .art-controls-right .art-control-pip {
+    display: none;
+  }
+
+  .art-video-player .art-controls {
+    --art-control-height: 40px;
+  }
+}
+
+@container (max-width: 360px) {
+  .art-video-player .art-controls-left .art-control-volume {
+    display: none;
+  }
 }
 
 .player-modal {
@@ -28,20 +47,19 @@ body,
   padding: max(0.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 0.75rem max(1rem, env(safe-area-inset-left));
 }
 
-.player-modal__content {
-  padding: 0 max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+.video-modal:has(.art-video-player:not(.art-mask-show):not(.art-control-show)) .player-modal__header:not(:hover):not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
 }
 
-.player-stage {
-  height: 60vh;
-  max-height: calc(100dvh - 7rem);
+.video-modal .art-video-player .art-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: max(10px, env(safe-area-inset-left));
+  padding-right: max(10px, env(safe-area-inset-right));
 }
 
-@media (min-width: 640px) {
-  .player-stage {
-    height: 75vh;
-    max-height: calc(100dvh - 6rem);
-  }
+.vault-header {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
 .player-icon-button {
