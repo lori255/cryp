@@ -6,6 +6,7 @@ import { api } from '../lib/api'
 import {
   getNativeVideo,
   isIOSDevice,
+  isIOSStandalone,
   lockLandscapeOrientation,
   requestVideoFullscreen,
 } from '../lib/videoFullscreen'
@@ -40,15 +41,20 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
   const titleId = useId()
   const errorId = useId()
   const isIOS = isIOSDevice()
+  const standalone = isIOSStandalone()
 
   const showPlayerError = useCallback((message: string) => {
     setErrorState({ baseUrl: url, message })
   }, [url])
 
-  const requestNativeFullscreen = useCallback((video: HTMLVideoElement | null) => {
+  const toggleFullscreen = useCallback((video: HTMLVideoElement | null) => {
     const art = artRef.current
     if (art?.fullscreenWeb) {
       art.fullscreenWeb = false
+      return
+    }
+    if (art && standalone) {
+      art.fullscreenWeb = true
       return
     }
     if (art && !isIOS) {
@@ -88,7 +94,7 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
         if (art) art.fullscreenWeb = true
       })
     }
-  }, [isIOS, showPlayerError])
+  }, [isIOS, standalone, showPlayerError])
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -143,23 +149,23 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
       playbackRate: true,
       aspectRatio: true,
       fullscreen: !isIOS,
-      fullscreenWeb: !isIOS,
+      fullscreenWeb: !isIOS || standalone,
       mutex: true,
       backdrop: true,
       hotkey: true,
       theme: '#3b82f6',
-      autoOrientation: isIOS,
+      autoOrientation: isIOS && !standalone,
       moreVideoAttr: {
         playsInline: true,
         preload: 'metadata',
       },
-      controls: isIOS ? [{
+      controls: isIOS && !standalone ? [{
         name: 'ios-native-fullscreen',
         position: 'right',
         index: 20,
         tooltip: '原生全屏',
         html: '<div class="art-icon"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M7 3H3v4h2V5h2V3zm14 0h-4v2h2v2h2V3zM5 17H3v4h4v-2H5v-2zm16 0h-2v2h-2v2h4v-4z"/></svg></div>',
-        click: () => requestNativeFullscreen(videoRef.current),
+        click: () => toggleFullscreen(videoRef.current),
       }] : [],
       customType: {
         m3u8: function (video: HTMLVideoElement, sourceUrl: string) {
@@ -271,6 +277,23 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
     // Set playsinline on the video element for iOS
     const videoEl = art.video
     videoRef.current = videoEl
+    if (standalone) {
+      // A Home Screen window already fills the display. Rotate the player
+      // and its controls together when a wide video opens in portrait.
+      const syncRotation = () => {
+        const rotate = art.fullscreenWeb && videoEl.videoWidth > videoEl.videoHeight
+          && window.innerHeight > window.innerWidth
+        art.isRotate = rotate
+        art.template.$player.classList.toggle('ios-landscape', rotate)
+      }
+      art.on('fullscreenWeb', syncRotation)
+      videoEl.addEventListener('resize', syncRotation)
+      window.addEventListener('resize', syncRotation)
+      art.on('destroy', () => {
+        videoEl.removeEventListener('resize', syncRotation)
+        window.removeEventListener('resize', syncRotation)
+      })
+    }
     art.on('fullscreenError', () => {
       if (!disposed && !art.fullscreenWeb) art.fullscreenWeb = true
     })
@@ -496,7 +519,7 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
         artRef.current = null
       }
     }
-  }, [currentUrl, isIOS, retryNonce, requestNativeFullscreen, url])
+  }, [currentUrl, isIOS, standalone, retryNonce, toggleFullscreen, url])
 
   useEffect(() => {
     const markHidden = () => {
@@ -629,7 +652,7 @@ export default function VideoPlayer({ url, title, onClose }: VideoPlayerProps) {
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            onClick={() => requestNativeFullscreen(videoRef.current)}
+            onClick={() => toggleFullscreen(videoRef.current)}
             className="player-icon-button p-2 text-gray-400 transition-colors"
             title="全屏"
             aria-label="进入全屏"

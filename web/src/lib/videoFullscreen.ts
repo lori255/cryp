@@ -32,6 +32,13 @@ export function getNativeVideo(video: HTMLVideoElement): NativeVideoElement {
   return video as NativeVideoElement
 }
 
+export function isIOSStandalone(): boolean {
+  return isIOSDevice() && (
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+    || window.matchMedia('(display-mode: standalone)').matches
+  )
+}
+
 /**
  * Return the best available method without invoking it. Keeping capability
  * detection in one place prevents the control visibility check from drifting

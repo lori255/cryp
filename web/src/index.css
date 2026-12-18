@@ -14,10 +14,24 @@ body,
   min-height: 100%;
 }
 
-.art-video-player {
+.art-video-player:not(.art-auto-orientation) {
   container-type: inline-size;
   width: 100% !important;
   height: 100% !important;
+}
+
+.art-video-player.art-fullscreen-web.ios-landscape {
+  width: 100vh !important;
+  width: 100dvh !important;
+  height: 100vw !important;
+  transform-origin: top left;
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.video-modal .art-video-player.ios-landscape .art-bottom {
+  padding-left: max(10px, env(safe-area-inset-top));
+  padding-right: max(10px, env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-left);
 }
 
 /* Reserve space for both fullscreen controls on narrow players. */

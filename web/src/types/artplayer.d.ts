@@ -10,6 +10,7 @@ declare module 'artplayer' {
     destroy(removeHtml?: boolean): void;
     video: HTMLVideoElement;
     fullscreenWeb: boolean;
+    isRotate: boolean;
     readonly template: { readonly $player: HTMLDivElement };
     notice: { show: string };
     on(event: string, callback: (...args: unknown[]) => void): void;
