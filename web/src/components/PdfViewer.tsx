@@ -20,9 +20,13 @@ type LoadState =
 const MIN_SCALE = 0.25
 const MAX_SCALE = 5
 const ZOOM_STEP = 1.25
-// "Fit width" stops growing beyond a comfortable reading width on desktops.
-const MAX_FIT_WIDTH = 1100
+// Zoom is relative to each page's fit, including mixed portrait/landscape PDFs.
 const PAGE_GUTTER = 32
+
+function fitPage(width: number, height: number, area: { width: number; height: number }) {
+  return Math.min(area.width / width, area.height / height)
+}
+
 // iOS Safari refuses canvases above ~16.7M pixels; stay below that.
 const MAX_CANVAS_PIXELS = 16_000_000
 // Decrypting a range starts at a 64 KiB chunk boundary on the server, so fewer
@@ -60,8 +64,8 @@ function releaseCanvases(holder: HTMLElement | null) {
 export default function PdfViewer({ url, title, onClose, onDownload }: PdfViewerProps) {
   const [state, setState] = useState<LoadState>({ status: 'loading' })
   const [retryNonce, setRetryNonce] = useState(0)
-  const [zoom, setZoom] = useState<'fit' | number>('fit')
-  const [containerWidth, setContainerWidth] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [area, setArea] = useState({ width: 0, height: 0 })
   const [currentPage, setCurrentPage] = useState(1)
   const [pageDraft, setPageDraft] = useState('')
   const [password, setPassword] = useState('')
@@ -148,9 +152,10 @@ export default function PdfViewer({ url, title, onClose, onDownload }: PdfViewer
 
   useEffect(() => {
     if (!scrollRoot) return
-    const observer = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width ?? 0
-      setContainerWidth(width)
+    const observer = new ResizeObserver(() => {
+      const width = Math.max(1, scrollRoot.clientWidth - PAGE_GUTTER)
+      const height = Math.max(1, scrollRoot.clientHeight - PAGE_GUTTER)
+      setArea(prev => prev.width === width && prev.height === height ? prev : { width, height })
     })
     observer.observe(scrollRoot)
     return () => observer.disconnect()
@@ -187,11 +192,6 @@ export default function PdfViewer({ url, title, onClose, onDownload }: PdfViewer
   }, [])
 
   const ready = state.status === 'ready' ? state : null
-  const fitScale = ready && containerWidth > 0
-    ? clampScale(Math.min(containerWidth - PAGE_GUTTER, MAX_FIT_WIDTH) / ready.baseWidth)
-    : 1
-  const scale = zoom === 'fit' ? fitScale : zoom
-
   // Keep the reading position stable while zooming.
   useLayoutEffect(() => {
     const container = scrollRef.current
@@ -199,14 +199,14 @@ export default function PdfViewer({ url, title, onClose, onDownload }: PdfViewer
     if (!container || anchor === null) return
     scrollAnchorRef.current = null
     container.scrollTop = anchor * container.scrollHeight
-  }, [scale])
+  }, [zoom])
 
-  function changeZoom(next: 'fit' | number) {
+  function changeZoom(next: number) {
     const container = scrollRef.current
     if (container && container.scrollHeight > 0) {
       scrollAnchorRef.current = container.scrollTop / container.scrollHeight
     }
-    setZoom(next === 'fit' ? 'fit' : clampScale(next))
+    setZoom(clampScale(next))
   }
 
   function goToPage(page: number) {
@@ -242,7 +242,7 @@ export default function PdfViewer({ url, title, onClose, onDownload }: PdfViewer
     >
       <div className="player-modal__header flex flex-wrap items-center gap-2 border-b border-gray-800 flex-shrink-0">
         <h3 id={titleId} className="min-w-0 flex-1 truncate text-white font-medium">{title}</h3>
-        <div className="flex items-center gap-1">
+        <div className="flex max-w-full items-center gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:[&_.player-icon-button]:px-1">
           {ready && (
             <>
               <form
@@ -266,18 +266,18 @@ export default function PdfViewer({ url, title, onClose, onDownload }: PdfViewer
                 <span className="whitespace-nowrap">/ {ready.doc.numPages}</span>
               </form>
               <div className="mx-1 h-5 w-px bg-gray-800" />
-              <button type="button" className={iconButton} onClick={() => changeZoom(scale / ZOOM_STEP)} disabled={scale <= MIN_SCALE} aria-label="缩小" title="缩小">
+              <button type="button" className={iconButton} onClick={() => changeZoom(zoom / ZOOM_STEP)} disabled={zoom <= MIN_SCALE} aria-label="缩小" title="缩小">
                 <ZoomOut className="w-5 h-5" />
               </button>
               <button
                 type="button"
                 className="player-icon-button min-w-14 px-1 py-2 text-sm text-gray-300 tabular-nums"
-                onClick={() => changeZoom('fit')}
-                title="适应宽度"
+                onClick={() => changeZoom(1)}
+                title="适应屏幕"
               >
-                {Math.round(scale * 100)}%
+                {Math.round(zoom * 100)}%
               </button>
-              <button type="button" className={iconButton} onClick={() => changeZoom(scale * ZOOM_STEP)} disabled={scale >= MAX_SCALE} aria-label="放大" title="放大">
+              <button type="button" className={iconButton} onClick={() => changeZoom(zoom * ZOOM_STEP)} disabled={zoom >= MAX_SCALE} aria-label="放大" title="放大">
                 <ZoomIn className="w-5 h-5" />
               </button>
               <div className="mx-1 h-5 w-px bg-gray-800" />
@@ -297,7 +297,7 @@ export default function PdfViewer({ url, title, onClose, onDownload }: PdfViewer
         </div>
       </div>
 
-      <div ref={setScrollContainer} className="flex-1 overflow-auto overscroll-contain">
+      <div ref={setScrollContainer} className="min-h-0 flex-1 overflow-auto overscroll-contain">
         {state.status === 'loading' && (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-gray-400">
             <Loader2 className="w-6 h-6 animate-spin" />
@@ -337,14 +337,15 @@ export default function PdfViewer({ url, title, onClose, onDownload }: PdfViewer
           </form>
         )}
 
-        {ready && containerWidth > 0 && (
-          <div className="flex w-max min-w-full flex-col items-center gap-3 p-4">
+        {ready && area.width > 0 && (
+          <div className="flex w-max min-w-full flex-col items-center gap-3 p-[16px]">
             {Array.from({ length: ready.doc.numPages }, (_, index) => (
               <PdfPage
                 key={index + 1}
                 doc={ready.doc}
                 pageNumber={index + 1}
-                scale={scale}
+                area={area}
+                zoom={zoom}
                 fallbackWidth={ready.baseWidth}
                 fallbackHeight={ready.baseHeight}
                 root={scrollRoot}
@@ -358,10 +359,11 @@ export default function PdfViewer({ url, title, onClose, onDownload }: PdfViewer
   )
 }
 
-function PdfPage({ doc, pageNumber, scale, fallbackWidth, fallbackHeight, root, register }: {
+function PdfPage({ doc, pageNumber, area, zoom, fallbackWidth, fallbackHeight, root, register }: {
   doc: PDFDocumentProxy
   pageNumber: number
-  scale: number
+  area: { width: number; height: number }
+  zoom: number
   fallbackWidth: number
   fallbackHeight: number
   root: HTMLElement | null
@@ -369,9 +371,14 @@ function PdfPage({ doc, pageNumber, scale, fallbackWidth, fallbackHeight, root, 
 }) {
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const holderRef = useRef<HTMLDivElement>(null)
-  const [visible, setVisible] = useState(false)
+  const pageRef = useRef<PDFPageProxy | null>(null)
+  const [visible, setVisible] = useState(pageNumber === 1)
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const [failed, setFailed] = useState(false)
+
+  const pageWidth = size?.width ?? fallbackWidth
+  const pageHeight = size?.height ?? fallbackHeight
+  const scale = fitPage(pageWidth, pageHeight, area) * zoom
 
   const setWrapper = useCallback((node: HTMLDivElement | null) => {
     wrapperRef.current = node
@@ -392,13 +399,9 @@ function PdfPage({ doc, pageNumber, scale, fallbackWidth, fallbackHeight, root, 
 
   useEffect(() => {
     const holder = holderRef.current
-    if (!visible) {
-      releaseCanvases(holder)
-      return
-    }
+    if (!visible) return
 
     let cancelled = false
-    let page: PDFPageProxy | null = null
     let renderTask: RenderTask | null = null
     const canvas = document.createElement('canvas')
     canvas.className = 'block h-full w-full'
@@ -406,11 +409,11 @@ function PdfPage({ doc, pageNumber, scale, fallbackWidth, fallbackHeight, root, 
     doc.getPage(pageNumber)
       .then((loadedPage) => {
         if (cancelled) return
-        page = loadedPage
+        pageRef.current = loadedPage
         const base = loadedPage.getViewport({ scale: 1 })
         setSize((prev) => (prev && prev.width === base.width && prev.height === base.height ? prev : { width: base.width, height: base.height }))
 
-        const viewport = loadedPage.getViewport({ scale })
+        const viewport = loadedPage.getViewport({ scale: fitPage(base.width, base.height, area) * zoom })
         let outputScale = Math.min(window.devicePixelRatio || 1, 2)
         const cssPixels = viewport.width * viewport.height
         if (cssPixels * outputScale * outputScale > MAX_CANVAS_PIXELS) {
@@ -424,7 +427,7 @@ function PdfPage({ doc, pageNumber, scale, fallbackWidth, fallbackHeight, root, 
           viewport,
           transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0],
         })
-        return renderTask.promise
+        return renderTask.promise.finally(() => { renderTask = null })
       })
       .then(() => {
         if (cancelled || !holder) return
@@ -446,17 +449,21 @@ function PdfPage({ doc, pageNumber, scale, fallbackWidth, fallbackHeight, root, 
         canvas.width = 0
         canvas.height = 0
       }
-      page?.cleanup()
     }
-  }, [visible, doc, pageNumber, scale])
+  }, [visible, doc, pageNumber, area, zoom])
 
   useEffect(() => {
     const holder = holderRef.current
-    return () => releaseCanvases(holder)
-  }, [])
+    // Keep decoded images available across resize/zoom renders.
+    return () => {
+      pageRef.current?.cleanup()
+      pageRef.current = null
+      releaseCanvases(holder)
+    }
+  }, [visible, doc, pageNumber])
 
-  const width = (size?.width ?? fallbackWidth) * scale
-  const height = (size?.height ?? fallbackHeight) * scale
+  const width = pageWidth * scale
+  const height = pageHeight * scale
 
   return (
     <div
@@ -465,7 +472,10 @@ function PdfPage({ doc, pageNumber, scale, fallbackWidth, fallbackHeight, root, 
       className="relative flex-shrink-0 bg-white shadow-lg shadow-black/40"
       style={{ width, height }}
     >
-      <div ref={holderRef} className="absolute inset-0" />
+      <div ref={holderRef} className="peer absolute inset-0" />
+      {visible && !failed && (
+        <Loader2 aria-label="正在渲染" className="absolute inset-0 m-auto hidden h-6 w-6 animate-spin text-gray-400 peer-empty:block" />
+      )}
       {failed && (
         <div className="absolute inset-0 flex items-center justify-center bg-gray-100 text-sm text-gray-500">
           第 {pageNumber} 页渲染失败
